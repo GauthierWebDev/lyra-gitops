@@ -562,3 +562,68 @@ vagrant@lyra-master:/vagrant$ tail $_
           ports:
             - containerPort: 80
 ```
+
+```
+➜  lyra-gitops git:(main) ga .
+
+➜  lyra-gitops git:(main) ✗ gcmsg "TP3 : image httpbin remplacée pour une alternative compatible ARM"
+[main cd778c6] TP3 : image httpbin remplacée pour une alternative compatible ARM
+ 2 files changed, 91 insertions(+), 1 deletion(-)
+ 
+➜  lyra-gitops git:(main) gp
+Enumerating objects: 11, done.
+Counting objects: 100% (11/11), done.
+Delta compression using up to 14 threads
+Compressing objects: 100% (6/6), done.
+Writing objects: 100% (6/6), 1.59 KiB | 1.59 MiB/s, done.
+Total 6 (delta 3), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (3/3), completed with 3 local objects.
+To github.com:GauthierWebDev/lyra-gitops.git
+   984d3b7..cd778c6  main -> main
+```
+
+Nouvelle réconciliation Flux puis je vérifie les pods :
+
+```
+vagrant@lyra-master:/vagrant$ flux reconcile kustomization catalogue --with-source
+► annotating GitRepository lyra-gitops in flux-system namespace
+✔ GitRepository annotated
+◎ waiting for GitRepository reconciliation
+✔ fetched revision main@sha1:cd778c682be82f5699d1d17ad82fe62f0c4e744b
+► annotating Kustomization catalogue in flux-system namespace
+✔ Kustomization annotated
+◎ waiting for Kustomization reconciliation
+✔ applied revision main@sha1:cd778c682be82f5699d1d17ad82fe62f0c4e744b
+
+vagrant@lyra-master:/vagrant$ kubectl get pods -l app=catalogue
+NAME                         READY   STATUS    RESTARTS   AGE
+catalogue-86465c4b9d-dwb9n   1/1     Running   0          57s
+catalogue-86465c4b9d-l8f4s   1/1     Running   0          37s
+```
+
+Problème réglé avec l'image `kong/httpbin` !
+Commandes au complet pour s'assurer que rien n'ai changé après les correctifs :
+
+```
+vagrant@lyra-master:/vagrant$ flux get sources git -A
+NAMESPACE  	NAME       	REVISION          	SUSPENDED	READY	MESSAGE                            
+flux-system	lyra-gitops	main@sha1:cd778c68	False    	True 	stored artifact for revision 'main@sha1:cd778c68'	
+
+vagrant@lyra-master:/vagrant$ flux get kustomizations -A
+NAMESPACE  	NAME     	REVISION          	SUSPENDED	READY	MESSAGE                            
+flux-system	catalogue	main@sha1:cd778c68	False    	True 	Applied revision: main@sha1:cd778c68	
+
+vagrant@lyra-master:/vagrant$ kubectl get pods -l app=catalogue
+NAME                         READY   STATUS    RESTARTS   AGE
+catalogue-86465c4b9d-dwb9n   1/1     Running   0          3m7s
+catalogue-86465c4b9d-l8f4s   1/1     Running   0          2m47s
+```
+
+#### Étape 9
+
+|                                       | checkout (ArgoCD)                                                                                                                   | catalogue (Flux)                                                                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commande de statut                    | Synchronisé au dernier commit de la branche main, statut de santé "Healthy" avec l'état de chaque ressource (Service et Deployment) | Un seul statut global (READY), aucun détail par ressource                                                                                          |
+| Commande de différentiel              | Aucune sortie, le cluster est identique au contenu versionné sur git                                                                | aucune sortie, le cluster correspond au dossier local                                                                                              |
+| Déclenchement d'une resynchronisation | Ajoute une entrée à l'historique (id 5, lancée par l'utilisateur `admin`)                                                           | Pas d'historique des déploiements comme ArgoCD                                                                                                     |
+| Journal des événements                | La section status contient un historique complet des déploiements (révision, chemin, auteur et date)                                | Logs vides, aucune erreur récente (avec `--since=15m`). Avec `--since=1h`, Flux affiche les échecs propres aux erreurs du namespace et indentation |
