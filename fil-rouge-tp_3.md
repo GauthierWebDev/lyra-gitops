@@ -472,3 +472,93 @@ vagrant@lyra-master:/vagrant$ tail $_
           ports:
             - containerPort: 80
 ```
+
+Je refais un push vers le dépôt distant puis je relance la reconcialiation Flux :
+
+```
+➜  lyra-gitops git:(main) ga .
+
+➜  lyra-gitops git:(main) ✗ gcmsg "TP3 : correction de l'indentation du deployment catalogue"
+[main 984d3b7] TP3 : correction de l'indentation du deployment catalogue
+ 2 files changed, 78 insertions(+), 1 deletion(-)
+ 
+➜  lyra-gitops git:(main) gp
+Enumerating objects: 11, done.
+Counting objects: 100% (11/11), done.
+Delta compression using up to 14 threads
+Compressing objects: 100% (6/6), done.
+Writing objects: 100% (6/6), 1.39 KiB | 1.39 MiB/s, done.
+Total 6 (delta 3), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (3/3), completed with 3 local objects.
+To github.com:GauthierWebDev/lyra-gitops.git
+   98fccef..984d3b7  main -> main
+```
+
+```
+vagrant@lyra-master:/vagrant$ flux reconcile kustomization catalogue --with-source
+► annotating GitRepository lyra-gitops in flux-system namespace
+✔ GitRepository annotated
+◎ waiting for GitRepository reconciliation
+✔ fetched revision main@sha1:984d3b7ef322c731a1a40c9d30b5c19afb737f3d
+► annotating Kustomization catalogue in flux-system namespace
+✔ Kustomization annotated
+◎ waiting for Kustomization reconciliation
+✔ applied revision main@sha1:984d3b7ef322c731a1a40c9d30b5c19afb737f3d
+```
+
+Je vérifie maintenant que les problèmes soient réglés :
+
+```
+vagrant@lyra-master:/vagrant$ flux get kustomizations -A
+NAMESPACE  	NAME     	REVISION          	SUSPENDED	READY	MESSAGE                            
+flux-system	catalogue	main@sha1:984d3b7e	False    	True 	Applied revision: main@sha1:984d3b7e
+
+vagrant@lyra-master:/vagrant$ kubectl get pods -l app=catalogue
+NAME                        READY   STATUS   RESTARTS      AGE
+catalogue-d8fc49896-8rmnh   0/1     Error    2 (20s ago)   41s
+catalogue-d8fc49896-srx6n   0/1     Error    2 (26s ago)   41s
+```
+
+Mieux, mais maintenant les pods sont en erreur. J'analyse les logs des deux pods pour en connaître l'origine :
+
+```
+vagrant@lyra-master:/vagrant$ kubectl logs catalogue-d8fc49896-8rmnh
+exec /usr/local/bin/gunicorn: exec format error
+
+vagrant@lyra-master:/vagrant$ kubectl logs catalogue-d8fc49896-srx6n
+exec /usr/local/bin/gunicorn: exec format error
+```
+
+Les deux échouent pour la même raison (ce qui est normal, puisque ce sont deux replicas).
+La raison semble être liée au fait que mes VM tournent en ARM (système hôte : MacOS avec puce M4) et non en AMD.
+Après renseignement, l'image `kennethreitz/httpbin` n'est pas compatible ARM (elle n'existe qu'en version Intel/AMD).
+
+J'utilise donc une autre image qui semble être la "même application" : `kong/httpbin`. Cette image est disponible en ARM.
+
+```
+vagrant@lyra-master:/vagrant$ tail apps/catalogue/deployment.yaml
+  template:
+    metadata:
+      labels:
+        app: catalogue
+    spec:
+      containers:
+        - name: catalogue
+          image: kennethreitz/httpbin
+          ports:
+            - containerPort: 80
+
+vagrant@lyra-master:/vagrant$ vim $_
+
+vagrant@lyra-master:/vagrant$ tail $_
+  template:
+    metadata:
+      labels:
+        app: catalogue
+    spec:
+      containers:
+        - name: catalogue
+          image: kong/httpbin
+          ports:
+            - containerPort: 80
+```

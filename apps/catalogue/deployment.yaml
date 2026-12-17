@@ -16,6 +16,6 @@ spec:
     spec:
       containers:
         - name: catalogue
-          image: kennethreitz/httpbin
+          image: kong/httpbin
           ports:
             - containerPort: 80
