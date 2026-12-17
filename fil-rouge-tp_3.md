@@ -395,3 +395,80 @@ resources:
   - deployment.yaml
   - service.yaml
 ```
+
+```
+➜  lyra-gitops git:(main) ✗ ga .
+
+➜  lyra-gitops git:(main) ✗ gcmsg "TP3 : ajout du namespace pour apps/catalogue"
+[main 98fccef] TP3 : ajout du namespace pour apps/catalogue
+ 2 files changed, 192 insertions(+)
+ 
+➜  lyra-gitops git:(main) gp
+Enumerating objects: 11, done.
+Counting objects: 100% (11/11), done.
+Delta compression using up to 14 threads
+Compressing objects: 100% (6/6), done.
+Writing objects: 100% (6/6), 2.23 KiB | 2.23 MiB/s, done.
+Total 6 (delta 3), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (3/3), completed with 3 local objects.
+To github.com:GauthierWebDev/lyra-gitops.git
+   8ee3d56..98fccef  main -> main
+```
+
+Je demande maintenant à Flux de relire le dépôt et je vérifie que la modification ait bien été apportée :
+
+```
+vagrant@lyra-master:/vagrant$ flux reconcile kustomization catalogue --with-source
+► annotating GitRepository lyra-gitops in flux-system namespace
+...
+
+vagrant@lyra-master:/vagrant$ flux get kustomizations -A
+NAMESPACE  	NAME     	REVISION	SUSPENDED	READY	MESSAGE                                    
+flux-system	catalogue	        	False    	False	Deployment/default/catalogue dry-run failed (Invalid): Deployment.apps "catalogue" is invalid: spec.template.spec.containers: Required value	
+```
+
+Constat : Le namespace est corrigé, mais j'ai une erreur de syntaxe dans le fichier deployment.yaml (apps/catalogue).
+Solution : Je regarde le contenu du fichier et j'identifie un problème qui doit être lié à de l'indentation :
+
+```
+vagrant@lyra-master:/vagrant$ cat apps/catalogue/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue
+  labels:
+    app: catalogue
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: catalogue
+  template:
+    metadata:
+      labels:
+        app: catalogue
+      spec:
+      containers:
+        - name: catalogue
+          image: kennethreitz/httpbin
+          ports:
+            - containerPort: 80
+```
+
+Je vois que `spec` (celui de template, pas celui qui est à la racine) est considéré comme une propriété de `metadata`, ce qui n'est pas juste. `spec` doit être au même niveau que `metadata`, je supprime donc deux espaces de l'indentation :
+
+```
+vagrant@lyra-master:/vagrant$ vim $_
+
+vagrant@lyra-master:/vagrant$ tail $_
+  template:
+    metadata:
+      labels:
+        app: catalogue
+    spec:
+      containers:
+        - name: catalogue
+          image: kennethreitz/httpbin
+          ports:
+            - containerPort: 80
+```
