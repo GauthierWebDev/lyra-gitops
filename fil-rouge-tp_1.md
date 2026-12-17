@@ -6,7 +6,11 @@
 
 ### Problèmes rencontrés
 
-Problème issu du build macOS de vagrant, qui lors d'un simple `vagrant up` remontait que le port 8080 était déjà pris sur l'hôte, alors que la commande `sudo lsof -nP -iTCP:8080 -sTCP:LISTEN` ne remonte aucun processus qui écoute le port 8080 sur l'hôte. Workaround temporaire trouvé via une recherche en attendant un build compatible macOS 27.
+Problème issu du build macOS de vagrant, qui lors d'un simple `vagrant up` remontait que le port 8080 était déjà pris sur l'hôte (faux positif provenant du Ruby embarqué par Vagrant, sous macOS 27), alors que la commande `sudo lsof -nP -iTCP:8080 -sTCP:LISTEN` ne remonte aucun processus qui écoute le port 8080 sur l'hôte.
+
+Vagrant croyait tous les ports occupés (étape 15 du dépannage du fichier de support technique suivie pour le passage du port 8080 à 8081, même problème).
+
+Ce workaround (Vagrantfile.portfix) remplace la détection de Vagrant par une vraie tentative de connexion. Un port sera considéré comme occupé uniquement si un service y répond réellement.
 
 ---
 
@@ -253,6 +257,15 @@ vagrant@lyra-master:/vagrant$ git log --oneline
 f0a09a0 (HEAD -> master) TP1 : manifests bruts de checkout
 ```
 
+#### Étape 8
+
+| Question                                                                  | Mode push (classique)                                    | Mode pull (GitOps)                                              |
+| ------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------- |
+| Qui déclenche le déploiement ?L	Le pipeline CI, à la fin de son exécution | Un agent dans le cluster (ArgoCD), en continu            |
+| Où vit la « vérité » ?                                                    | Dans l'historique du pipeline, pas garanti d'être à jour | Dans Git, toujours synchronisée avec le cluster                 |
+| Un hotfix manuel est-il visible ?                                         | Non, invisible tant que personne ne vérifie              | Oui, détecté comme un écart (drift) au prochain cycle           |
+| Qui a les accès au cluster ?                                              | Le pipeline CI (souvent avec des droits larges)          | Seul l'agent GitOps a accès ; Git reste la seule porte d'entrée |
+
 ### Partie C
 
 #### Étape 1
@@ -288,6 +301,7 @@ Forwarding from 0.0.0.0:8080 -> 8080
 #### Étape 3
 
 Note : Lors de l'étape 4, j'ai privilégié l'utilisation d'une variable d'environnement "jetable" pour faciliter la reproduction. Ce mot de passe reste à conserver pour l'étape 5.
+Note 2 : Ce mot de passe a été changé avec `argocd account update-password`, pour des raisons de sécurité afin que cet exemple versionné ne représente pas un vrai mot de passe
 
 ```
 vagrant@lyra-master:/vagrant$ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
@@ -540,6 +554,7 @@ apps   Deployment  default    checkout  Synced  Healthy        deployment.apps/c
 ```
 
 C'est fonctionnel : `Synced` et `Healthy` !
+J'ai modifié les fichiers `provision_master.sh` et `provision_worker.sh` pour faire persister ce fix aux travers d'éventuels destroy.
 
 #### Étape 8
 

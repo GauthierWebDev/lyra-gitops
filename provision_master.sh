@@ -11,7 +11,7 @@ TOKEN_FILE="/vagrant/.vagrant-provision/node-token"
 if [ ! -f /etc/rancher/k3s/k3s.yaml ]; then
   echo ">>> [master] Installation de k3s (control-plane)"
   curl -sfL https://get.k3s.io | \
-    INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --node-ip ${MASTER_IP} --tls-san ${MASTER_IP}" \
+    INSTALL_K3S_EXEC="--write-kubeconfig-mode 644 --node-ip ${MASTER_IP} --tls-san ${MASTER_IP} --flannel-iface eth1" \
     sh -
 else
   echo ">>> [master] k3s déjà installé, on continue"

@@ -621,9 +621,85 @@ catalogue-86465c4b9d-l8f4s   1/1     Running   0          2m47s
 
 #### Étape 9
 
-|                                       | checkout (ArgoCD)                                                                                                                   | catalogue (Flux)                                                                                                                                   |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commande de statut                    | Synchronisé au dernier commit de la branche main, statut de santé "Healthy" avec l'état de chaque ressource (Service et Deployment) | Un seul statut global (READY), aucun détail par ressource                                                                                          |
-| Commande de différentiel              | Aucune sortie, le cluster est identique au contenu versionné sur git                                                                | aucune sortie, le cluster correspond au dossier local                                                                                              |
-| Déclenchement d'une resynchronisation | Ajoute une entrée à l'historique (id 5, lancée par l'utilisateur `admin`)                                                           | Pas d'historique des déploiements comme ArgoCD                                                                                                     |
-| Journal des événements                | La section status contient un historique complet des déploiements (révision, chemin, auteur et date)                                | Logs vides, aucune erreur récente (avec `--since=15m`). Avec `--since=1h`, Flux affiche les échecs propres aux erreurs du namespace et indentation |
+|                                       | checkout (ArgoCD)                                                                                                                                                | catalogue (Flux)                                                                                                                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commande de statut                    | `argocd app get checkout` -> Synchronisé au dernier commit de la branche main, statut de santé "Healthy" avec l'état de chaque ressource (Service et Deployment) | `flux get kustomizations -A` -> Un seul statut global (READY), aucun détail par ressource                                                                                                   |
+| Commande de différentiel              | `argocd app diff checkout` -> Aucune sortie, le cluster est identique au contenu versionné sur git                                                               | `flux diff kustomization catalogue --path ./apps/catalogue` -> aucune sortie, le cluster correspond au dossier local                                                                        |
+| Déclenchement d'une resynchronisation | `argocd app sync checkout` -> Ajoute une entrée à l'historique (id 6, lancée par l'utilisateur `admin`, voir annexe 1)                                           | `flux reconcile kustomization catalogue` -> Pas d'historique des déploiements comme ArgoCD                                                                                                  |
+| Journal des événements                | `argocd app get checkout -o yaml` -> La section status contient un historique complet des déploiements (révision, chemin, auteur et date)                        | `flux logs --level=error --since=15m` -> Logs vides, aucune erreur récente (avec `--since=15m`). Avec `--since=1h`, Flux affiche les échecs propres aux erreurs du namespace et indentation |
+
+##### Annexe 1
+
+```
+history:
+  - deployStartedAt: "2026-12-17T13:03:18Z"
+    deployedAt: "2026-12-17T13:03:18Z"
+    id: 0
+    initiatedBy:
+      automated: true
+    revision: 33f88d7b2e42d5f5c3b882f438bbea6fe750f686
+    source:
+      path: apps/checkout/raw
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T13:04:27Z"
+    deployedAt: "2026-12-17T13:04:27Z"
+    id: 1
+    initiatedBy:
+      username: admin
+    revision: 33f88d7b2e42d5f5c3b882f438bbea6fe750f686
+    source:
+      path: apps/checkout/raw
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T13:36:08Z"
+    deployedAt: "2026-12-17T13:36:08Z"
+    id: 2
+    initiatedBy:
+      automated: true
+    revision: 29a704dca4b6931fd4a87592e507b2670d9147ac
+    source:
+      path: apps/checkout/raw
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T13:38:51Z"
+    deployedAt: "2026-12-17T13:38:52Z"
+    id: 3
+    initiatedBy:
+      username: admin
+    revision: cf1efe8482b5e65446e8876e6bfc118b368550df
+    source:
+      path: apps/checkout/raw
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T14:47:59Z"
+    deployedAt: "2026-12-17T14:48:00Z"
+    id: 4
+    initiatedBy:
+      username: admin
+    revision: 2de1edbb101ae4ade200cfa508907969830020da
+    source:
+      path: apps/checkout/overlays/staging
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T15:35:10Z"
+    deployedAt: "2026-12-17T15:35:10Z"
+    id: 5
+    initiatedBy:
+      username: admin
+    revision: cd778c682be82f5699d1d17ad82fe62f0c4e744b
+    source:
+      path: apps/checkout/overlays/staging
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+  - deployStartedAt: "2026-12-17T15:42:42Z"
+    deployedAt: "2026-12-17T15:42:45Z"
+    id: 6
+    initiatedBy:
+      username: admin
+    revision: c5a620f0bbd6be47935a0c7fe1661397fd77652a
+    source:
+      path: apps/checkout/overlays/staging
+      repoURL: https://github.com/GauthierWebDev/lyra-gitops
+      targetRevision: main
+```

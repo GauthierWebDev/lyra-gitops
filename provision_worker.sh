@@ -29,7 +29,7 @@ if [ ! -f /etc/rancher/node/password ] && ! systemctl is-active --quiet k3s-agen
   curl -sfL https://get.k3s.io | \
     K3S_URL="https://${MASTER_IP}:6443" \
     K3S_TOKEN="${K3S_TOKEN}" \
-    INSTALL_K3S_EXEC="--node-ip ${WORKER_IP}" \
+    INSTALL_K3S_EXEC="--node-ip ${WORKER_IP} --flannel-iface eth1" \
     sh -
 else
   echo ">>> [worker] k3s-agent déjà actif, on continue"
