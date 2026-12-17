@@ -204,3 +204,194 @@ NAME                       READY   STATUS    RESTARTS   AGE
 checkout-6b7995499-lvthb   1/1     Running   0          105m
 checkout-6b7995499-v7qqq   1/1     Running   0          105m
 ```
+
+### Partie B
+
+#### Étape 1
+
+```
+➜  lyra-gitops git:(main) vim apps/catalogue/deployment.yaml
+
+➜  lyra-gitops git:(main) ✗ tail $_
+  template:
+    metadata:
+      labels:
+        app: catalogue
+      spec:
+      containers:
+        - name: catalogue
+          image: kennethreitz/httpbin
+          ports:
+            - containerPort: 80
+```
+
+#### Étape 2
+
+```
+➜  lyra-gitops git:(main) ✗ vim apps/catalogue/service.yaml
+➜  lyra-gitops git:(main) ✗ tail $_
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalogue
+spec:
+  selector:
+    app: catalogue
+  ports:
+    - port: 80
+      targetPort: 80
+```
+
+```
+➜  lyra-gitops git:(main) ✗ vim apps/catalogue/kustomization.yaml
+
+➜  lyra-gitops git:(main) ✗ tail $_
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+```
+
+#### Étape 3
+
+```
+vagrant@lyra-master:/vagrant$ curl -s https://fluxcd.io/install.sh | sudo bash
+[INFO]  Downloading metadata https://api.github.com/repos/fluxcd/flux2/releases/latest
+[INFO]  Using 2.10.2 as release
+[INFO]  Downloading hash https://github.com/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_checksums.txt
+[INFO]  Downloading binary https://github.com/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_linux_arm64.tar.gz
+[INFO]  Verifying binary download
+[INFO]  Installing flux to /usr/local/bin/flux
+
+vagrant@lyra-master:/vagrant$ flux --version
+flux version 2.10.2
+
+vagrant@lyra-master:/vagrant$ flux check --pre
+► checking prerequisites
+✔ Kubernetes 1.37.3+k3s1 >=1.35.0-0
+✔ prerequisites checks passed
+```
+
+#### Étape 4
+
+```
+vagrant@lyra-master:/vagrant$ flux install
+✚ generating manifests
+✔ manifests build completed
+► installing components in flux-system namespace
+...
+◎ verifying installation
+✔ helm-controller: deployment ready
+✔ kustomize-controller: deployment ready
+✔ notification-controller: deployment ready
+✔ source-controller: deployment ready
+✔ install finished
+
+vagrant@lyra-master:/vagrant$ kubectl -n flux-system get pods
+NAME                                       READY   STATUS    RESTARTS   AGE
+helm-controller-b94f45465-6s29m            1/1     Running   0          30s
+kustomize-controller-5b55bf967b-zg9tj      1/1     Running   0          30s
+notification-controller-5ddbf85777-wjrpf   1/1     Running   0          30s
+source-controller-67479b7c9f-flwsl         1/1     Running   0          30s
+```
+
+#### Étape 5
+
+```
+➜  lyra-gitops git:(main) ✗ vim flux/source.yaml
+
+➜  lyra-gitops git:(main) ✗ tail $_
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: lyra-gitops
+  namespace: flux-system
+spec:
+  interval: 1m
+  url: https://github.com/GauthierWebDev/lyra-gitops
+  ref:
+    branch: main
+```
+
+#### Étape 6
+
+```
+➜  lyra-gitops git:(main) ✗ vim flux/kustomization.yaml
+
+➜  lyra-gitops git:(main) ✗ tail $_
+metadata:
+  name: catalogue
+  namespace: flux-system
+spec:
+  interval: 5m
+  path: ./apps/catalogue
+  prune: false
+  sourceRef:
+    kind: GitRepository
+    name: lyra-gitops
+```
+
+#### Étape 7
+
+```
+➜  lyra-gitops git:(main) ✗ git add apps/catalogue/ flux/
+
+➜  lyra-gitops git:(main) ✗ gcmsg "TP3 : déploiement de catalogue via Flux"
+[main 8ee3d56] TP3 : déploiement de catalogue via Flux
+ 5 files changed, 58 insertions(+)
+ create mode 100644 apps/catalogue/deployment.yaml
+ create mode 100644 apps/catalogue/kustomization.yaml
+ create mode 100644 apps/catalogue/service.yaml
+ create mode 100644 flux/kustomization.yaml
+ create mode 100644 flux/source.yaml
+ 
+➜  lyra-gitops git:(main) ✗ gp
+Enumerating objects: 12, done.
+Counting objects: 100% (12/12), done.
+Delta compression using up to 14 threads
+Compressing objects: 100% (10/10), done.
+Writing objects: 100% (10/10), 1.31 KiB | 1.31 MiB/s, done.
+Total 10 (delta 1), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (1/1), completed with 1 local object.
+To github.com:GauthierWebDev/lyra-gitops.git
+   5a1567e..8ee3d56  main -> main
+```
+
+```
+vagrant@lyra-master:/vagrant$ kubectl apply -f flux/source.yaml
+gitrepository.source.toolkit.fluxcd.io/lyra-gitops created
+
+vagrant@lyra-master:/vagrant$ kubectl apply -f flux/kustomization.yaml
+kustomization.kustomize.toolkit.fluxcd.io/catalogue created
+```
+
+#### Étape 8
+
+```
+vagrant@lyra-master:/vagrant$ flux get sources git -A
+NAMESPACE  	NAME       	REVISION          	SUSPENDED	READY	MESSAGE                            
+flux-system	lyra-gitops	main@sha1:8ee3d567	False    	True 	stored artifact for revision 'main@sha1:8ee3d567'	
+
+vagrant@lyra-master:/vagrant$ flux get kustomizations -A
+NAMESPACE  	NAME     	REVISION	SUSPENDED	READY	MESSAGE                                    
+flux-system	catalogue	        	False    	False	Service/catalogue namespace not specified: the server could not find the requested resource	
+           	         	        	         	     	                                                                                           	
+vagrant@lyra-master:/vagrant$ kubectl get pods -l app=catalogue
+No resources found in default namespace.
+```
+
+Constat : Flux m'informe que je n'ai pas spécifié de namespace pour Service/catalogue.
+Correction : Je commence par modifier kustomization.yaml (apps/catalogue) pour préciser un namespace (default, pour utiliser le même que celui utilisé par kubectl)
+
+```
+vagrant@lyra-master:/vagrant$ vim apps/catalogue/kustomization.yaml
+
+vagrant@lyra-master:/vagrant$ tail $_
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: default
+resources:
+  - deployment.yaml
+  - service.yaml
+```
