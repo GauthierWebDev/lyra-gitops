@@ -9,7 +9,8 @@ spec:
     repoURL: https://github.com/GauthierWebDev/lyra-gitops
     targetRevision: main
     # path: apps/checkout/raw
-    path: apps/checkout/overlays/staging
+    # path: apps/checkout/overlays/staging
+    path: apps/checkout/overlays/prod
   destination:
     server: https://kubernetes.default.svc
     namespace: default
