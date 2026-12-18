@@ -225,6 +225,28 @@ J'analyse maintenant l'historique git pour visualiser les commits et déterminer
 * 6c71f28 - TP2 : adoption du pic de charge — staging à 6 réplicas (20 hours ago) <GauthierWebDev>
 ```
 
+Pour plus de précision, j'analyse directement les différences à partir du pattern `v9-ne-existe-pas` :
+
+```
+➜  lyra-gitops git:(main) ✗ git log --oneline -p -G "v9-ne-existe-pas" -- apps/checkout/overlays/staging/
+
+237df01 staging : mise à jour image checkout
+diff --git a/apps/checkout/overlays/staging/kustomization.yaml b/apps/checkout/overlays/staging/kustomization.yaml
+index c25b528..65f5d6f 100644
+--- a/apps/checkout/overlays/staging/kustomization.yaml
++++ b/apps/checkout/overlays/staging/kustomization.yaml
+@@ -2,6 +2,9 @@ apiVersion: kustomize.config.k8s.io/v1beta1
+ kind: Kustomization
+ resources:
+   - ../../base
++images:
++  - name: nginxdemos/hello
++    newTag: v9-ne-existe-pas # erreur volontaire
+ patches:
+   - target:
+       kind: Deployment
+```
+
 Le commit avec le hash 237df01 est le dernier qui apporte une modification relative à `apps/checkout/overlays/staging`, l'erreur ayant été constatée après ce commit je fais un revert dessus lors de l'étape 5.
 
 ### Étape 5
@@ -301,4 +323,174 @@ Health Status:      Healthy
 GROUP  KIND        NAMESPACE  NAME      STATUS  HEALTH   HOOK  MESSAGE
        Service     default    checkout  Synced  Healthy        service/checkout unchanged
 apps   Deployment  default    checkout  Synced  Healthy        deployment.apps/checkout configured
+```
+
+### Étape 7
+
+#### Symptôme
+
+Ce qui a été observé en premier est un statut `ImagePullBackOff` au lieu de `Running`. En analysant avec `argocd app get checkout`, j'ai pu voir que son statut de santé est différent de `Healthy` : `Progressing`.
+
+#### Preuve
+
+- Voir le statut des pods de l'application `checkout` : `kubectl get pods -l app=checkout` (a permis de visualiser le statut `ImagePullBackOff`)
+- Statut de santé de l'application `checkout` : `argocd app get checkout` (a permis de visualiser le statut `Progressing` au lieu de `Healthy`)
+- Afficher les 10 derniers événements : `kubectl get events --sort-by=.lastTimestamp | tail -10` (a permis de visualiser l'erreur `Failed to pull image "nginxdemos/hello:v9-ne-existe-pas": rpc error: code = NotFound desc = failed to pull and unpack image "docker.io/nginxdemos/hello:v9-ne-existe-pas": failed to resolve reference "docker.io/nginxdemos/hello:v9-ne-existe-pas": docker.io/nginxdemos/hello:v9-ne-existe-pas: not found`)
+
+#### Cause
+
+- Affichage des événements des pods de l'application `checkout` : `kubectl describe pod -l app=checkout --show-events | grep -A10 Events` (a permis de confirmer l'erreur `Error: ErrImagePull` pour l'image `nginxdemos/hello:v9-ne-existe-pas`)
+- Recherche d'un commit ayant réalisé cette modification : `git log --oneline -p -G "v9-ne-existe-pas" -- apps/checkout/overlays/staging/` (a permis de voir les différences (+/-) sur le pattern `v9-ne-existe-pas` parmi tous les commits qui ont eu une modification dans `apps/checkout/overlays/staging` et d'identifier le commit ayant réalisé cette erreur -> voir annexe 1)
+
+Le résultat de la commande `git log ...` (retour présent dans l'annexe 1) permet de déterminer le commit responsable de la modification causant l'erreur `ErrImagePull`. Il s'agit du commit avec le hash `237df01` qui a ajouté dans l'overlay staging `newTag: v9-ne-existe-pas`, un tag qui n'existe pas sur DockerHub. Comme le tag n'existe pas, l'image n'a pu donc être téléchargée ce qui cause l'erreur relevée.
+
+##### Annexe 1
+
+```
+➜  lyra-gitops git:(main) ✗ git log --oneline -p -G "v9-ne-existe-pas" -- apps/checkout/overlays/staging/
+
+237df01 staging : mise à jour image checkout
+diff --git a/apps/checkout/overlays/staging/kustomization.yaml b/apps/checkout/overlays/staging/kustomization.yaml
+index c25b528..65f5d6f 100644
+--- a/apps/checkout/overlays/staging/kustomization.yaml
++++ b/apps/checkout/overlays/staging/kustomization.yaml
+@@ -2,6 +2,9 @@ apiVersion: kustomize.config.k8s.io/v1beta1
+ kind: Kustomization
+ resources:
+   - ../../base
++images:
++  - name: nginxdemos/hello
++    newTag: v9-ne-existe-pas # erreur volontaire
+ patches:
+   - target:
+       kind: Deployment
+```
+
+#### Action
+
+- Revert du commit responsable : `git revert 237df01` (puis push avec `gp`, alias pour `git push` pour le commit `1c00c5b - Revert "staging : mise à jour image checkout"`)
+
+#### Contrôle du résultat
+
+- Vérification des derniers commits poussés : `glol -5` (alias `glol` pour `git log --graph --pretty="%Cred%h%Creset -%C(auto)%d%Creset %s %Cgreen(%ar) %C(bold blue)<%an>%Creset"`, a permis de visualiser les 5 derniers commits, dont le commit `1c00c5b` qui est l'application du revert du commit `237df01` -> voir annexe 2)
+- Synchronisation de `checkout` : `argocd app sync checkout` (le retour de la commande a permis de savoir que la synchronisation sur main est précisément sur le commit `1c00c5b` -> celui du revert)
+- Vérification du rollout sur `checkout` : `kubectl rollout status deployment/checkout` (a permis de savoir que l'opération s'est bien déroulée avec le retour `deployment "checkout" successfully rolled out`)
+- Vérification des pods de l'application `checkout` : `kubectl get pods -l app=checkout` (a permis de constater que les pods sont en READY (1/1) et avec le statut `Running`)
+- Vérification des informations de l'application `checkout` : `argocd app get checkout` (a permis de constater que les statuts de santé sont bien en `Healthy`)
+
+##### Annexe 2
+
+```
+➜  lyra-gitops git:(main) ✗ glol -5
+
+* db60623 - (HEAD -> main, origin/main) TP4 : réalisation de l'étape 6 (57 minutes ago) <GauthierWebDev>
+* 1c00c5b - Revert "staging : mise à jour image checkout" (60 minutes ago) <GauthierWebDev>
+* 237df01 - staging : mise à jour image checkout (82 minutes ago) <GauthierWebDev>
+* a9aea44 - TP4 : initialisation du fichier fil rouge (85 minutes ago) <GauthierWebDev>
+* 342d8ab - TP1-3 : ajout du carnet étudiant rempli pour les TP 1 à 3 (18 hours ago) <GauthierWebDev>
+```
+
+### Étape 8
+
+```
+vagrant@lyra-master:/vagrant$ vim argocd/applications/checkout.yaml
+
+vagrant@lyra-master:/vagrant$ tail $_
+    # path: apps/checkout/raw
+    # path: apps/checkout/overlays/staging
+    path: apps/checkout/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+```
+
+```
+➜  lyra-gitops git:(main) ✗ git add argocd/applications/checkout.yaml
+
+➜  lyra-gitops git:(main) ✗ gcmsg "TP4 : promotion staging -> prod après correction de l'incident"
+[main 7088279] TP4 : promotion staging -> prod après correction de l'incident
+ 1 file changed, 2 insertions(+), 1 deletion
+ 
+➜  lyra-gitops git:(main) ✗ gp
+Enumerating objects: 9, done.
+Counting objects: 100% (9/9), done.
+Delta compression using up to 14 threads
+Compressing objects: 100% (3/3), done.
+Writing objects: 100% (5/5), 450 bytes | 450.00 KiB/s, done.
+Total 5 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (2/2), completed with 2 local objects.
+To github.com:GauthierWebDev/lyra-gitops.git
+   db60623..7088279  main -> main
+```
+
+```
+vagrant@lyra-master:/vagrant$ kubectl apply -f argocd/applications/checkout.yaml
+application.argoproj.io/checkout configured
+
+vagrant@lyra-master:/vagrant$ argocd app sync checkout
+TIMESTAMP                  GROUP        KIND   NAMESPACE                  NAME    STATUS   HEALTH        HOOK  MESSAGE
+2026-12-18T10:43:25+00:00            Service     default              checkout    Synced  Healthy   
+2026-12-18T10:43:25+00:00   apps  Deployment     default              checkout    Synced  Healthy   
+2026-12-18T10:43:25+00:00            Service     default              checkout    Synced  Healthy              service/checkout unchanged
+2026-12-18T10:43:25+00:00   apps  Deployment     default              checkout    Synced  Healthy              deployment.apps/checkout unchanged
+
+Name:               argocd/checkout
+Project:            default
+Server:             https://kubernetes.default.svc
+Namespace:          default
+URL:                https://localhost:8080/applications/checkout
+Source:
+- Repo:             https://github.com/GauthierWebDev/lyra-gitops
+  Target:           main
+  Path:             apps/checkout/overlays/prod
+SyncWindow:         Sync Allowed
+Sync Policy:        Automated (Prune)
+Sync Status:        Synced to main (7088279)
+Health Status:      Healthy
+
+Operation:          Sync
+Sync Revision:      7088279d4ea2ecdf10151b66844c9e15376481d8
+Phase:              Succeeded
+Start:              2026-12-18 10:43:25 +0000 UTC
+Finished:           2026-12-18 10:43:25 +0000 UTC
+Duration:           0s
+Message:            successfully synced (all tasks run)
+
+GROUP  KIND        NAMESPACE  NAME      STATUS  HEALTH   HOOK  MESSAGE
+       Service     default    checkout  Synced  Healthy        service/checkout unchanged
+apps   Deployment  default    checkout  Synced  Healthy        deployment.apps/checkout unchanged
+
+vagrant@lyra-master:/vagrant$ argocd app get checkout
+Name:               argocd/checkout
+Project:            default
+Server:             https://kubernetes.default.svc
+Namespace:          default
+URL:                https://localhost:8080/applications/checkout
+Source:
+- Repo:             https://github.com/GauthierWebDev/lyra-gitops
+  Target:           main
+  Path:             apps/checkout/overlays/prod
+SyncWindow:         Sync Allowed
+Sync Policy:        Automated (Prune)
+Sync Status:        Synced to main (7088279)
+Health Status:      Healthy
+
+GROUP  KIND        NAMESPACE  NAME      STATUS  HEALTH   HOOK  MESSAGE
+       Service     default    checkout  Synced  Healthy        service/checkout unchanged
+apps   Deployment  default    checkout  Synced  Healthy        deployment.apps/checkout unchanged
+```
+
+Les commandes précédentes confortent le bon résultat des opérations (passage sur `prod` depuis l'ancien environnement `staging`), mais ne permettent pas de confirmer la présence et santé des 4 pods. Je complète avec une nouvelle commande :
+
+```
+vagrant@lyra-master:/vagrant$ kubectl get pods -l app=checkout
+NAME                       READY   STATUS    RESTARTS   AGE
+checkout-6b7995499-lvthb   1/1     Running   0          21h
+checkout-6b7995499-pvnz2   1/1     Running   0          3m51s
+checkout-6b7995499-v7qqq   1/1     Running   0          21h
+checkout-6b7995499-w54hb   1/1     Running   0          3m51s
 ```
